@@ -1,0 +1,14 @@
+target/
+build/
+.gradle/
+.kotlin/
+.idea/
+local.properties
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+.openidea/
+pi-session-*.html
+.pi/
+

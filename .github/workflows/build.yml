@@ -1,0 +1,80 @@
+name: Build Android App
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v3
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+        cache: gradle
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Build with Gradle
+      run: ./gradlew build
+
+    - name: Run tests
+      run: ./gradlew test
+
+    - name: Upload APK artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: apks
+        path: '**/build/outputs/apk/**/*.apk'
+        if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Download APK artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: apks
+        path: apks
+
+    # Version format: V{major}.{feature}.{hotfix}
+    # first digit = main version, second = feature variant, third = hotfix number.
+    # Start from the highest existing release and increment the hotfix.
+    - name: Determine version
+      id: version
+      run: |
+        set -euo pipefail
+        REPO="${{ github.repository }}"
+        TOKEN="${{ secrets.GITHUB_TOKEN }}"
+        latest=$(curl -s -H "Authorization: Bearer $TOKEN" "https://api.github.com/repos/$REPO/releases?per_page=100" \
+          | grep -oE '"name": *"V[0-9]+\.[0-9]+\.[0-9]+"' \
+          | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
+          | sort -t. -k1,1n -k2,2n -k3,3n \
+          | tail -n 1 || true)
+        if [ -z "$latest" ]; then
+          version="1.0.0"
+        else
+          IFS='.' read -r maj feat hot <<< "$latest"
+          version="$maj.$feat.$((hot + 1))"
+        fi
+        echo "version=V$version" >> "$GITHUB_OUTPUT"
+
+    - name: Create release
+      uses: softprops/action-gh-release@v2
+      with:
+        name: ${{ steps.version.outputs.version }}
+        files: apks/**/*.apk
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
